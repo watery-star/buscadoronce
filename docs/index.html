@@ -73,6 +73,15 @@
 
   .more { display: block; margin: 22px auto; padding: 12px 22px; border-radius: 99px; border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 600; cursor: pointer; }
   .empty { text-align: center; padding: 60px 20px; color: var(--muted); background: var(--card); border: 1px dashed var(--line); border-radius: var(--radius); }
+  body.bloqueado > *:not(#puerta) { display: none !important; }
+  #puerta { display: none; min-height: 100vh; align-items: center; justify-content: center; padding: 20px; box-sizing: border-box; }
+  body.bloqueado #puerta { display: flex; }
+  #puerta form { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 28px; width: 100%; max-width: 340px; text-align: center; }
+  #puerta h2 { margin: 0 0 4px; font-size: 20px; }
+  #puerta p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
+  #puerta input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; margin-bottom: 10px; }
+  #puerta button { width: 100%; padding: 10px; border: 0; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600; cursor: pointer; }
+  #puerta .mal { color: var(--err); font-size: 13px; min-height: 18px; margin: 8px 0 0; }
   .empty b { color: var(--ink); display: block; font-size: 17px; margin-bottom: 6px; }
 
   dialog { border: 0; border-radius: var(--radius); padding: 0; max-width: 680px; width: calc(100% - 24px); }
@@ -115,6 +124,13 @@
 </style>
 </head>
 <body>
+<div id="puerta"><form id="puertaForm">
+  <h2>Buscador Once</h2>
+  <p>Ingresá la contraseña para entrar.</p>
+  <input id="puertaClave" type="password" placeholder="Contraseña" autocomplete="current-password" required>
+  <button type="submit">Entrar</button>
+  <div class="mal" id="puertaMal"></div>
+</form></div>
 <header>
   <div class="wrap">
     <div class="brand"><b>Buscador <span>Once</span></b><small>proveedores mayoristas en un solo lugar</small></div>
@@ -391,7 +407,32 @@ $("grid").onclick = e => { const c = e.target.closest(".card"); if (c) abrir(res
 for (const d of [$("det"), $("dlg")]) d.addEventListener("click", e => { if (e.target === d) d.close(); });
 $("toggle").onclick = () => $("filtros").classList.toggle("open");
 
-cargar();
+// Contraseña de entrada (cartel simple): acá va la huella SHA-256 de la contraseña, no la contraseña.
+// Vacío = sin contraseña. Frena al visitante casual; los datos del sitio no quedan cifrados.
+const CLAVE_HUELLA = "25dda052c3365011098cf5be214eae46f0b0e12a5a741f7e214e06ee9c258d85";
+async function huella(t) {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("buscadoronce:" + t));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+function recordada() { try { return localStorage.getItem("bo_clave"); } catch (e) { return null; } }
+if (!CLAVE_HUELLA || recordada() === CLAVE_HUELLA) {
+  cargar();
+} else {
+  document.body.classList.add("bloqueado");
+  $("puertaClave").focus();
+  $("puertaForm").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const h = await huella($("puertaClave").value);
+    if (h === CLAVE_HUELLA) {
+      try { localStorage.setItem("bo_clave", h); } catch (e) {}
+      document.body.classList.remove("bloqueado");
+      cargar();
+    } else {
+      $("puertaMal").textContent = "Contraseña incorrecta.";
+      $("puertaClave").select();
+    }
+  });
+}
 </script>
 </body>
 </html>
