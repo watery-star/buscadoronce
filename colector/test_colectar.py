@@ -312,6 +312,14 @@ class CategoriasSinPaginar(unittest.TestCase):
                                              "imagen": "data:image/svg+xml,x", "link": "https://mayoristaomega.com/#producto/1253"})
         self.assertEqual((it["p"], it["i"], it["u"], it["t"]), (5900, "", "https://mayoristaomega.com/#producto/1253", "Código: CNW-22225"))
 
+    def test_tarjeta_con_dos_precios(self):
+        prov = {"id": "maju", "nombre": "Maju", "url": "https://mayoristamaju.com", "plataforma": "navegador"}
+        it = colectar.item_de_tarjeta(prov, {"nombre": "CUCHARON GASTRO Nº 16", "precio": "6130", "precio_max": "6599", "codigo": "Cod: 393",
+                                             "imagen": "https://back/x.png", "link": "https://mayoristamaju.com/utensilios-de-cocina/cucharon",
+                                             "categoria": "utensilios de cocina"})
+        self.assertEqual((it["p"], it["c"], it["t"]),
+                         (6130, "Utensilios De Cocina", "Código: 393 · Precio según cantidad: de $6.130 a $6.599"))
+
     def test_crawl_delay(self):
         colectar.get = lambda url, intentos=3: "User-agent: *\nCrawl-delay: 5\nDisallow: /*?*page=\n"
         try:

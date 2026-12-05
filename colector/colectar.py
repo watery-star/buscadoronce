@@ -740,12 +740,19 @@ def clave_php(prov, maximo, robots):
 # cargue todo y lee los productos que se ven en pantalla, como lo haría una persona.
 
 JS_TARJETAS = """(tarjetas, sel) => tarjetas.map(c => {
-  const q = s => s ? (c.querySelector(s)?.innerText || '').trim() : '';
+  const q = s => { const e = s ? c.querySelector(s) : null; return e ? (e.content || e.innerText || '').trim() : ''; };
   const img = sel.imagen ? c.querySelector(sel.imagen) : null;
   const a = [...c.querySelectorAll('a[href]')].find(x => /^https?:/.test(x.href));
-  return {nombre: q(sel.nombre), precio: q(sel.precio), categoria: q(sel.categoria),
-          codigo: q(sel.codigo), extra: q(sel.extra), imagen: img ? img.src : '', link: a ? a.href : ''};
+  return {nombre: q(sel.nombre), precio: q(sel.precio), precio_max: q(sel.precio_max), categoria: q(sel.categoria),
+          codigo: q(sel.codigo), extra: q(sel.extra), imagen: img ? (img.src || img.content || '') : '', link: a ? a.href : ''};
 })"""
+
+# Cierra carteles emergentes (promos) que traban el desplazamiento de la página, como haría un visitante.
+JS_CERRAR_CARTELES = """() => {
+  document.querySelectorAll('.v-overlay--active, .modal.show, .modal-backdrop').forEach(e => e.remove());
+  document.documentElement.classList.remove('v-overlay-scroll-blocked');
+  document.documentElement.style.overflow = ''; document.body.style.overflow = '';
+}"""
 
 
 def item_de_tarjeta(prov, t):
@@ -757,7 +764,11 @@ def item_de_tarjeta(prov, t):
     extra = re.sub(r"(?i)cantidad por bulto:", "Cantidad por bulto:", extra.title()) if extra.isupper() else extra
     detalle = " · ".join(x for x in (f"Código: {codigo}" if codigo else "", extra) if x)
     url = t.get("link") or (prov["url"].rstrip("/") + "/#codigo-" + (codigo or re.sub(r"\W+", "-", t.get("nombre", "")).lower()))
-    return item(prov, t.get("nombre"), parse_precio(t.get("precio")), url, imagen,
+    precio, maximo = parse_precio(t.get("precio")), parse_precio(t.get("precio_max"))
+    if precio and maximo and maximo > precio:
+        rango = f"Precio según cantidad: de ${precio:,.0f} a ${maximo:,.0f}".replace(",", ".")
+        detalle = " · ".join(x for x in (detalle, rango) if x)
+    return item(prov, t.get("nombre"), precio, url, imagen,
                 (t.get("categoria") or "").title(), True, detalle)
 
 
@@ -769,15 +780,22 @@ def navegador(prov, maximo, robots):
     if not robots.permite(prov["url"]):
         raise RuntimeError("robots.txt no permite leer la página")
     sel = prov["selectores"]
-    with sync_playwright() as p:
-        b = p.chromium.launch()
-        pg = b.new_page(user_agent=UA, locale="es-AR", viewport={"width": 1280, "height": 900})
-        pg.goto(prov["url"], wait_until="domcontentloaded", timeout=60000)
-        pg.wait_for_selector(sel["tarjeta"], timeout=45000)
+    base = base_de(prov)
+
+    def leer_pagina(pg, url, tope):
+        pg.goto(url, wait_until="domcontentloaded", timeout=60000)
+        try:
+            pg.wait_for_selector(sel["tarjeta"], timeout=45000 if tope else 15000)
+        except Exception:
+            if tope:
+                raise
+            return []  # categoría sin productos
         anterior, quietos = -1, 0
         while True:
+            pg.keyboard.press("Escape")
+            pg.evaluate(JS_CERRAR_CARTELES)
             n = pg.locator(sel["tarjeta"]).count()
-            if n >= maximo:
+            if tope and n >= tope:
                 break
             quietos = quietos + 1 if n == anterior else 0
             if quietos >= 5:
@@ -786,7 +804,36 @@ def navegador(prov, maximo, robots):
             pg.evaluate("window.scrollTo(0, document.body.scrollHeight)")
             pg.mouse.wheel(0, 4000)
             pg.wait_for_timeout(1500)
-        tarjetas = pg.eval_on_selector_all(sel["tarjeta"], JS_TARJETAS, sel)
+        return pg.eval_on_selector_all(sel["tarjeta"], JS_TARJETAS, sel)
+
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page(user_agent=UA, locale="es-AR", viewport={"width": 1280, "height": 900})
+        if prov.get("categorias"):
+            # Catálogo repartido en categorías: se toman de la portada y se lee cada una.
+            pg.goto(prov["url"], wait_until="domcontentloaded", timeout=60000)
+            pg.wait_for_timeout(4000)
+            enlaces = pg.eval_on_selector_all("a[href]", "as => [...new Set(as.map(a => a.href))]")
+            patron = re.compile(prov["categorias"])
+            paginas = [u for u in enlaces if patron.search(u) and robots.permite(u)]
+            print(f"    {len(paginas)} categorías en la portada", flush=True)
+            tarjetas, vistos = [], set()
+            for u in paginas:
+                try:
+                    nuevas = leer_pagina(pg, u, 0)
+                except Exception:
+                    continue
+                categoria = urlparse(u).path.strip("/").split("/")[-1].replace("-", " ")
+                for t in nuevas:
+                    clave = t.get("link") or t.get("nombre")
+                    if clave and clave not in vistos:
+                        vistos.add(clave)
+                        t["categoria"] = t.get("categoria") or categoria
+                        tarjetas.append(t)
+                if len(tarjetas) >= maximo:
+                    break
+        else:
+            tarjetas = leer_pagina(pg, prov["url"], maximo)
         b.close()
     print(f"    {len(tarjetas)} tarjetas en pantalla", flush=True)
     return [x for x in (item_de_tarjeta(prov, t) for t in tarjetas) if x][:maximo]
