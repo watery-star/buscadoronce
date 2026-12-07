@@ -790,6 +790,29 @@ def navegador(prov, maximo, robots):
             if tope:
                 raise
             return []  # categoría sin productos
+        if sel.get("siguiente"):
+            # Catálogo paginado con botón "siguiente": se lee cada página y se avanza como un visitante.
+            todas, primera_anterior = [], None
+            for _ in range(prov.get("paginas_max", 400)):
+                pg.keyboard.press("Escape")
+                pg.evaluate(JS_CERRAR_CARTELES)
+                tanda = pg.eval_on_selector_all(sel["tarjeta"], JS_TARJETAS, sel)
+                primera = tanda[0]["nombre"] + "|" + tanda[0]["imagen"] if tanda else None
+                if not tanda or primera == primera_anterior:
+                    break
+                todas += tanda
+                primera_anterior = primera
+                boton = pg.locator(sel["siguiente"]).first
+                if boton.count() == 0 or boton.is_disabled():
+                    break
+                boton.click()
+                for _ in range(20):  # espera a que cambie el listado (hasta 6 s)
+                    pg.wait_for_timeout(300)
+                    ahora = pg.eval_on_selector_all(sel["tarjeta"], JS_TARJETAS, sel)
+                    if ahora and ahora[0]["nombre"] + "|" + ahora[0]["imagen"] != primera:
+                        break
+                esperar(robots)
+            return todas
         anterior, quietos = -1, 0
         while True:
             pg.keyboard.press("Escape")
@@ -809,12 +832,16 @@ def navegador(prov, maximo, robots):
     with sync_playwright() as p:
         b = p.chromium.launch()
         pg = b.new_page(user_agent=UA, locale="es-AR", viewport={"width": 1280, "height": 900})
-        if prov.get("categorias"):
+        if prov.get("categorias") or prov.get("categorias_js"):
             # Catálogo repartido en categorías: se toman de la portada y se lee cada una.
             pg.goto(prov["url"], wait_until="domcontentloaded", timeout=60000)
             pg.wait_for_timeout(4000)
-            enlaces = pg.eval_on_selector_all("a[href]", "as => [...new Set(as.map(a => a.href))]")
-            patron = re.compile(prov["categorias"])
+            if prov.get("categorias_js"):  # webs sin enlaces <a>: la lista de categorías que arma la propia página
+                enlaces = pg.evaluate(prov["categorias_js"])
+                patron = re.compile(".")
+            else:
+                enlaces = pg.eval_on_selector_all("a[href]", "as => [...new Set(as.map(a => a.href))]")
+                patron = re.compile(prov["categorias"])
             paginas = [u for u in enlaces if patron.search(u) and robots.permite(u)]
             print(f"    {len(paginas)} categorías en la portada", flush=True)
             tarjetas, vistos = [], set()
@@ -824,7 +851,11 @@ def navegador(prov, maximo, robots):
                 except Exception:
                     continue
                 categoria = urlparse(u).path.strip("/").split("/")[-1].replace("-", " ")
+                if re.fullmatch(r"[0-9a-f ]{30,}", categoria):  # la dirección trae un identificador, no un nombre
+                    categoria = ""
                 for t in nuevas:
+                    if not t.get("link") and t.get("nombre"):  # tarjetas sin enlace propio: se apunta a su categoría
+                        t["link"] = u + "#" + re.sub(r"\W+", "-", t["nombre"]).strip("-").lower()
                     clave = t.get("link") or t.get("nombre")
                     if clave and clave not in vistos:
                         vistos.add(clave)
