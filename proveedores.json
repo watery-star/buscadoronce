@@ -47,7 +47,7 @@
               "codigo": "#SKU:</span>\\s*<span>([^<]+)<"}},
   {"id": "levys", "nombre": "Levys Bazar", "url": "https://levysbazar.com", "plataforma": "a_medida", "activo": true, "patron": "/publicaciones/\\d+/", "hilos": 6},
   {"id": "alivan", "nombre": "Alivan Mayorista", "url": "https://www.alivanmayorista.com.ar", "plataforma": "listado_html", "activo": true,
-   "listado": {"url": "/productos.html?p={n}", "tarjeta": "class=\"caja-producto col",
+   "listado": {"url": "/productos.html?p={n}", "tarjeta": "id=\"kk_item_id_",
                "link": "href=\"(https?://[^\"]*/producto/[^\"]+)\"",
                "imagen": "<img src=\"(/upload_imagenes/[^\"]+)\"",
                "nombre": "class=\"caja-producto-nombre\">([^<]+)<",

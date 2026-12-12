@@ -715,6 +715,8 @@ def clave_php(prov, maximo, robots):
         if diagnostico is None:
             pide_clave = bool(re.search(r'type=["\']password', re.sub(r"<!--.*?-->", "", texto, flags=re.S), re.I))
             diagnostico = f"primera página: {url_final} ({len(texto)} bytes, {'pide clave' if pide_clave else 'sin formulario de clave'})"
+            visible = limpiar_texto(re.sub(r"<(style|script)[\s\S]*?</\1>", " ", texto, flags=re.I))
+            diagnostico += f" · texto: {visible[:300]}"
         lector = productos_anclaje if RE_ANCLA.search(texto) else productos_por_codigo
         for it in lector(texto, url_final, prov):
             por_codigo.setdefault(it.pop("_codigo"), it)
