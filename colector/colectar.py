@@ -659,7 +659,7 @@ def productos_anclaje(texto_html, url_pagina, prov):
         b = re.sub(r"<!--.*?-->", "", texto_html[m.end():fin], flags=re.S)  # sin comentarios HTML
         codigo = limpiar_texto(m.group(1))
         nombre = re.search(r"<h1[^>]*>(.*?)</h1>", b, re.S | re.I)
-        img = re.search(r'<img[^>]+src="([^"]+)"', b, re.I)
+        img = re.search(r'<img[^>]+src=["\']?([^"\'\s>]+)', b, re.I)
         cat = (re.search(r'class="rubro_centrado"[^>]*>(.*?)</p>', b, re.S | re.I)
                or re.search(r"Rubro:\s*([^<\n]+)", b))
         texto = limpiar_texto(b)
@@ -902,6 +902,7 @@ def listado_html(prov, maximo, robots):
     else:
         paginas = (urljoin(base + "/", cfg["url"].format(n=n)) for n in range(1, cfg.get("paginas_max", 300) + 1))
     vistos, out, leidas = set(), [], 0
+    cotizacion = dolar_oficial() if cfg.get("moneda") == "USD" else None  # catálogos con precios en dólares
     for url in paginas:
         if not robots.permite(url):
             if por_categorias:
@@ -924,11 +925,15 @@ def listado_html(prov, maximo, robots):
             partes = []
             if t["codigo"]:
                 partes.append(f"Código: {t['codigo']}")
+            if cotizacion and precios:
+                partes.append(f"US$ {_miles(min(precios), 2)} por unidad (dólar oficial ${_miles(cotizacion)})")
+                precios = [round(x * cotizacion, 2) for x in precios]
+            enlace = cfg["link_plantilla"].format(t["link"]) if cfg.get("link_plantilla") else urljoin(base + "/", t["link"])
             if len(precios) > 1:
                 partes.append("Precios publicados: " + " a ".join(f"${x:,.0f}".replace(",", ".") for x in sorted(precios)))
             if t["descripcion"]:
                 partes.append(t["descripcion"])
-            it = item(prov, t["nombre"], min(precios) if precios else None, urljoin(base + "/", t["link"]),
+            it = item(prov, t["nombre"], min(precios) if precios else None, enlace,
                       urljoin(base + "/", t["imagen"]) if t["imagen"] else None, t["categoria"].title(), True,
                       " · ".join(partes))
             if it:
