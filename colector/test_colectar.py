@@ -464,5 +464,63 @@ class CatalogoPDF(unittest.TestCase):
             colectar.drive_pdf({"id": "lambotech", "carpeta": "x"}, 10, SinRobots())
 
 
+class MasVendidos(unittest.TestCase):
+    def setUp(self):
+        self._get, self._pausa = colectar.get, colectar.PAUSA
+        colectar.PAUSA = 0
+
+    def tearDown(self):
+        colectar.get, colectar.PAUSA = self._get, self._pausa
+
+    def _prods(self, prov, urls):
+        return [colectar.item(prov, f"P{i}", 10, u) for i, u in enumerate(urls)]
+
+    def test_tiendanube_por_orden_del_listado(self):
+        prov = {"id": "t", "url": "https://www.tienda.com", "plataforma": "tiendanube"}
+        prods = self._prods(prov, ["https://www.tienda.com/productos/a/", "https://www.tienda.com/productos/b/",
+                                   "https://www.tienda.com/productos/c/"])
+        prods[0]["v"] = 9  # puesto viejo: se recalcula
+        paginas = {
+            "https://www.tienda.com/productos/?sort_by=best-selling":
+                '<a href="/productos/?sort_by=x"></a><a href="https://tienda.com/productos/c/?entry_path=category">'
+                '<a href="https://tienda.com/productos/c/?entry_path=category"><a href="/productos/zzz/">',
+            "https://www.tienda.com/productos/page/2/?sort_by=best-selling": '<a href="/productos/A">',
+            "https://www.tienda.com/productos/page/3/?sort_by=best-selling": "",
+        }
+        colectar.get = lambda u, intentos=3: paginas[u]
+        self.assertEqual(colectar.marcar_mas_vendidos(prov, prods, SinRobots()), 2)
+        self.assertEqual([p.get("v") for p in prods], [2, None, 1])
+
+    def test_woocommerce_por_popularidad(self):
+        prov = {"id": "w", "url": "https://w.com", "plataforma": "woocommerce"}
+        prods = self._prods(prov, ["https://w.com/producto/a/", "https://w.com/producto/b/"])
+        colectar.get = lambda u, intentos=3: json.dumps([{"permalink": "https://w.com/producto/b/"},
+                                                         {"permalink": "https://w.com/producto/otro/"}])
+        colectar.marcar_mas_vendidos(prov, prods, SinRobots())
+        self.assertEqual([p.get("v") for p in prods], [None, 1])
+
+    def test_seccion_propia_y_sin_seccion(self):
+        prov = {"id": "c", "url": "https://c.com", "plataforma": "listado_html",
+                "vendidos": {"url": "/mas-vendidos", "desde": 'id="lista"'}}
+        prods = self._prods(prov, ["https://c.com/1-a.html", "https://c.com/2-b.html"])
+        colectar.get = lambda u, intentos=3: '<a href="https://c.com/1-a.html">nuevo</a><div id="lista"><a href="https://c.com/2-b.html">'
+        colectar.marcar_mas_vendidos(prov, prods, SinRobots())
+        self.assertEqual([p.get("v") for p in prods], [None, 1])
+        otro = {"id": "x", "url": "https://x.com", "plataforma": "a_medida"}
+
+        def no(u, intentos=3):
+            raise AssertionError("no debería pedir nada")
+        colectar.get = no
+        self.assertEqual(colectar.marcar_mas_vendidos(otro, self._prods(otro, ["https://x.com/p"]), SinRobots()), 0)
+
+    def test_si_falla_no_rompe(self):
+        prov = {"id": "t", "url": "https://t.com", "plataforma": "tiendanube"}
+
+        def falla(u, intentos=3):
+            raise OSError("caída")
+        colectar.get = falla
+        self.assertEqual(colectar.marcar_mas_vendidos(prov, self._prods(prov, ["https://t.com/productos/a/"]), SinRobots()), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1091,6 +1091,89 @@ def drive_pdf(prov, maximo, robots):
     return list(por_codigo.values())[:maximo]
 
 
+# ---------------------------------------------------------------- más vendidos
+# Algunas webs publican su ranking de más vendidos (un orden del listado o una sección propia).
+# Se lee esa página y a cada producto ya traído que aparece ahí se le anota su puesto en "v".
+
+MAX_VENDIDOS = 36
+VENDIDOS_POR_PLATAFORMA = {
+    "tiendanube": {"url": "/productos/?sort_by=best-selling",
+                   "url_n": "/productos/page/{n}/?sort_by=best-selling", "paginas": 3},
+}
+
+
+def _clave_url(u):
+    p = urlparse(u)
+    host = p.netloc.lower()
+    if host.startswith("www."):
+        host = host[4:]
+    return host + p.path.rstrip("/").lower()
+
+
+def urls_mas_vendidos(prov, robots):
+    """Links de la sección de más vendidos del proveedor, en orden. Lista vacía si no tiene."""
+    base = base_de(prov)
+    cfg = prov.get("vendidos")
+    if cfg is None:
+        cfg = VENDIDOS_POR_PLATAFORMA.get(prov["plataforma"])
+    if prov["plataforma"] == "woocommerce" and cfg is None:
+        url = f"{base}/wp-json/wc/store/v1/products?orderby=popularity&per_page={MAX_VENDIDOS}"
+        if robots.estado != "leído" and not robots.estado.startswith("no existe") or not robots.permite(url):
+            return []
+        esperar(robots)
+        datos = json.loads(get(url, intentos=2))
+        return [p.get("permalink") for p in datos if isinstance(p, dict) and p.get("permalink")]
+    if not cfg:
+        return []
+    links = []
+    for n in range(1, int(cfg.get("paginas", 1)) + 1):
+        ruta = cfg["url"] if n == 1 else cfg.get("url_n", "").replace("{n}", str(n))
+        if not ruta:
+            break
+        url = urljoin(base + "/", ruta)
+        if not robots.permite(url):
+            print("    más vendidos: robots.txt no permite leer esa página", flush=True)
+            break
+        esperar(robots)
+        texto = get(url, intentos=2)
+        if cfg.get("desde"):
+            partes = re.split(cfg["desde"], texto, maxsplit=1)
+            texto = partes[1] if len(partes) > 1 else ""
+        if cfg.get("hasta"):
+            texto = re.split(cfg["hasta"], texto, maxsplit=1)[0]
+        encontrados = re.findall(cfg.get("link", r'href="([^"#]+)'), texto)
+        if not encontrados:
+            break
+        links += [urljoin(url, html.unescape(x)) for x in encontrados]
+    return links
+
+
+def marcar_mas_vendidos(prov, productos, robots):
+    """Anota en "v" el puesto (1 = el más vendido) de los productos que figuran en el ranking de la web."""
+    for it in productos:
+        it.pop("v", None)
+    try:
+        links = urls_mas_vendidos(prov, robots)
+    except Exception as e:
+        print(f"    más vendidos: no se pudo leer ({type(e).__name__}: {e})"[:200], flush=True)
+        return 0
+    por_clave = {}
+    for it in productos:
+        por_clave.setdefault(_clave_url(it["u"]), it)
+    puesto = 0
+    for link in links:
+        it = por_clave.get(_clave_url(link))
+        if it is None or "v" in it:
+            continue
+        puesto += 1
+        it["v"] = puesto
+        if puesto >= MAX_VENDIDOS:
+            break
+    if links or puesto:
+        print(f"    más vendidos: {puesto} productos", flush=True)
+    return puesto
+
+
 COLECTORES = {
     "listado_html": listado_html,
     "shopify": shopify,
@@ -1159,6 +1242,7 @@ def main():
                     unicos.append(it)
             if not unicos:
                 raise RuntimeError("no se encontraron productos")
+            marcar_mas_vendidos(prov, unicos, robots)
             productos += unicos
             estado.update(estado="ok", cantidad=len(unicos), actualizado=ahora, error=None)
             print(f"    ✓ {len(unicos)} productos en {time.time() - t0:.0f}s", flush=True)

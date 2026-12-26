@@ -52,6 +52,11 @@
   .bar .count { color: var(--muted); }
   .bar .count b { color: var(--ink); }
   .bar select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  .vistas { display: inline-flex; border: 1px solid var(--line); border-radius: 99px; background: #fff; padding: 3px; gap: 2px; }
+  .vistas button { border: 0; background: none; padding: 7px 14px; border-radius: 99px; cursor: pointer; font-weight: 600; color: var(--muted); }
+  .vistas button.on { background: var(--accent); color: var(--accent-ink); }
+  .card .img { position: relative; }
+  .top { position: absolute; top: 8px; left: 8px; background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; }
   .filters-btn { display: none; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; }
 
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
@@ -165,6 +170,10 @@
   <section>
     <div class="bar">
       <button class="filters-btn" id="toggle" type="button">Filtros</button>
+      <div class="vistas" role="group" aria-label="Qué ver">
+        <button type="button" id="verTodo" class="on">Todos los productos</button>
+        <button type="button" id="verVendidos">Más vendidos</button>
+      </div>
       <div class="count" id="count"></div>
       <select id="orden" aria-label="Ordenar">
         <option value="rel">Más relevantes</option>
@@ -196,7 +205,7 @@ const norm = s => (s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pesos = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
 
-let DATA = { proveedores: [], productos: [] }, PROVS = {}, elegidos = null, resultados = [], mostrados = 0, terminos = [];
+let DATA = { proveedores: [], productos: [] }, PROVS = {}, soloVendidos = false, elegidos = null, resultados = [], mostrados = 0, terminos = [];
 
 function hace(iso) {
   if (!iso) return "nunca";
@@ -265,6 +274,7 @@ function buscar() {
   resultados = [];
   for (const it of DATA.productos) {
     if (elegidos && !elegidos.has(it.s)) continue;
+    if (soloVendidos && !it.v) continue;
     if (stock && !it.d) continue;
     if (conPrecio && !it.p) continue;
     if (it.p && (it.p < min || it.p > max)) continue;
@@ -284,8 +294,12 @@ function buscar() {
   if (orden === "asc") resultados.sort((a, b) => precio(a) - precio(b));
   else if (orden === "desc") resultados.sort((a, b) => (b.p ?? -1) - (a.p ?? -1));
   else if (orden === "az") resultados.sort((a, b) => a.n.localeCompare(b.n, "es"));
+  else if (soloVendidos) resultados.sort((a, b) => a.v - b.v || b._r - a._r);
   else if (terminos.length) resultados.sort((a, b) => b._r - a._r || precio(a) - precio(b));
 
+  $("verTodo").classList.toggle("on", !soloVendidos);
+  $("verVendidos").classList.toggle("on", soloVendidos);
+  $("orden").options[0].textContent = soloVendidos ? "Más vendidos primero" : "Más relevantes";
   mostrados = 0;
   $("grid").innerHTML = "";
   mas();
@@ -319,7 +333,7 @@ function tarjeta(it, k) {
   const img = it.i ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(it.i)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ph',textContent:'▢'}))">`
                    : `<span class="ph">▢</span>`;
   return `<button type="button" class="card" data-k="${k}">
-    <div class="img">${img}</div>
+    <div class="img">${img}${it.v ? `<span class="top" title="Puesto ${it.v} entre los más vendidos de ${esc(prov)}">Top ${it.v}</span>` : ""}</div>
     <div class="body">
       <div class="name">${resaltar(it.n)}</div>
       ${it.t ? `<div class="desc">${esc(it.t)}</div>` : ""}
@@ -340,6 +354,7 @@ function abrir(it) {
       <dl>
         <dt>Proveedor</dt><dd>${esc(prov.nombre)}</dd>
         ${it.c ? `<dt>Categoría</dt><dd>${esc(it.c)}</dd>` : ""}
+        ${it.v ? `<dt>Más vendidos</dt><dd>Puesto ${it.v} en la web de ${esc(prov.nombre)}</dd>` : ""}
         <dt>Stock</dt><dd>${it.d ? "Disponible" : '<span class="out">Sin stock</span>'}</dd>
         ${prov.nota ? `<dt>Nota</dt><dd>${esc(prov.nota)}</dd>` : ""}
         <dt>Actualizado</dt><dd>${hace(prov.actualizado)}</dd>
@@ -354,7 +369,9 @@ function mas() {
   $("grid").insertAdjacentHTML("beforeend", lote.map((it, j) => tarjeta(it, mostrados + j)).join(""));
   mostrados += lote.length;
   $("more").hidden = mostrados >= resultados.length;
-  $("count").innerHTML = `<b>${resultados.length.toLocaleString("es-AR")}</b> resultados`;
+  $("count").innerHTML = soloVendidos
+    ? `<b>${resultados.length.toLocaleString("es-AR")}</b> más vendidos de ${new Set(resultados.map(x => x.s)).size} proveedores`
+    : `<b>${resultados.length.toLocaleString("es-AR")}</b> resultados`;
 
   let vacio = "";
   if (!DATA.productos.length) {
@@ -362,6 +379,10 @@ function mas() {
       La primera actualización todavía no corrió. En GitHub, andá a la pestaña <i>Actions</i> → <i>Actualizar productos</i> → <i>Run workflow</i>.</div>`;
   } else if (elegidos && !elegidos.size) {
     vacio = `<div class="empty"><b>No hay proveedores elegidos</b>Tildá a la izquierda los proveedores en los que querés buscar.</div>`;
+  } else if (soloVendidos && !DATA.productos.some(x => x.v)) {
+    vacio = `<div class="empty"><b>Todavía no hay más vendidos cargados</b>Aparecen después de la próxima actualización de productos.</div>`;
+  } else if (soloVendidos && !resultados.length) {
+    vacio = `<div class="empty"><b>No hay más vendidos con esos filtros</b>No todos los proveedores publican sus más vendidos. Probá con otra palabra o tildá más proveedores.</div>`;
   } else if (!resultados.length) {
     vacio = `<div class="empty"><b>No encontramos nada con esos filtros</b>Probá con otra palabra, o sacá el filtro de precio o de stock.</div>`;
   }
@@ -381,6 +402,7 @@ function pintarTabla() {
 
 function guardarURL() {
   const u = new URLSearchParams();
+  if (soloVendidos) u.set("ver", "vendidos");
   if ($("q").value) u.set("q", $("q").value);
   if (elegidos) u.set("prov", [...elegidos].join(",") || "ninguno");
   if ($("min").value) u.set("min", $("min").value);
@@ -390,6 +412,7 @@ function guardarURL() {
 }
 function leerURL() {
   const u = new URLSearchParams(location.search);
+  soloVendidos = u.get("ver") === "vendidos";
   $("q").value = u.get("q") || "";
   const prov = u.get("prov");
   elegidos = prov ? new Set(prov.split(",").filter(x => x && x !== "ninguno")) : null;
@@ -403,6 +426,8 @@ $("q").addEventListener("input", () => { clearTimeout(t); t = setTimeout(buscar,
 for (const id of ["min", "max"]) $(id).addEventListener("input", () => { clearTimeout(t); t = setTimeout(buscar, 300); });
 for (const id of ["stock", "conprecio", "orden"]) $(id).addEventListener("change", buscar);
 $("more").onclick = mas;
+$("verTodo").onclick = () => { soloVendidos = false; buscar(); };
+$("verVendidos").onclick = () => { soloVendidos = true; buscar(); };
 $("grid").onclick = e => { const c = e.target.closest(".card"); if (c) abrir(resultados[+c.dataset.k]); };
 for (const d of [$("det"), $("dlg")]) d.addEventListener("click", e => { if (e.target === d) d.close(); });
 $("toggle").onclick = () => $("filtros").classList.toggle("open");
