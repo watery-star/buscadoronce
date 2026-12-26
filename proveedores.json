@@ -74,7 +74,7 @@
    "nota": "Catálogos PDF en Drive. Precios en dólares pasados a pesos al dólar oficial. Venta por bulto cerrado."},
   {"id": "oportunidadesvip", "nombre": "Oportunidades Vip", "url": "https://oportunidades-vip.com.ar", "plataforma": "woocommerce", "activo": true},
   {"id": "mtl", "nombre": "MTL", "url": "https://www.mtl.com.ar", "plataforma": "tiendanube", "activo": true},
-  {"id": "planetaonce", "vendidos": {"url": "/", "desde": "Lo m\\S{1,8}s vendido"}, "nombre": "Planeta Once", "url": "https://www.planetaonce.com", "plataforma": "a_medida", "activo": true,
+  {"id": "planetaonce", "nombre": "Planeta Once", "url": "https://www.planetaonce.com", "plataforma": "a_medida", "activo": true,
    "patron": "/products/[A-Za-z0-9_-]+$", "max": 40000, "hilos": 6, "nota": "Catálogo grande: se lee producto por producto (cerca de una hora)."},
   {"id": "sublink", "nombre": "Sublink", "url": "https://sublink.com.ar", "plataforma": "listado_html", "activo": true, "nota": "Compra mínima $150.000.",
    "listado": {"url": "/tienda?page={n}", "tarjeta": "class=\"shop_item\"",
